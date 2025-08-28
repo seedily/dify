@@ -71,6 +71,11 @@ const translation = {
       annotated: '已标注改进（{{count}} 项）',
       not_annotated: '未标注',
     },
+    feedback: {
+      all: '全部（包含赞踩）',
+      like: '赞',
+      dislike: '踩',
+    },
     sortBy: '排序：',
     descending: '降序',
     ascending: '升序',

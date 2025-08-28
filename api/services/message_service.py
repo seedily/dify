@@ -1,4 +1,11 @@
 import json
+import logging
+import datetime
+import io
+import pandas as pd
+from flask import send_file
+from datetime import timezone, timedelta
+
 from typing import Optional, Union
 
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
@@ -25,6 +32,121 @@ from services.workflow_service import WorkflowService
 
 
 class MessageService:
+
+    @classmethod
+    def filter_messages(
+            cls,
+            app_model: App,
+            user: Optional[Union[Account, EndUser]],
+            created_at_start: datetime,
+            created_at_end: datetime,
+            conversation_id: Optional[str] = None,
+            qa_keyword: Optional[str] = None,
+            retrieve_keyword: Optional[str] = None,
+            user_feedback: Optional[str] = None,
+            admin_feedback: Optional[str] = None,
+    ) -> list[Message]:
+        """
+        Get message list with filtering by created_at, query and answer conditions without pagination
+
+        Args:
+            app_model: App model
+            user: User (Account or EndUser)
+            created_at_start: Required start time for creation date filter
+            created_at_end: Required end time for creation date filter
+            conversation_id: Optional conversation ID
+            qa_keyword: Optional keyword to search in query and answer content
+            retrieve_keyword: Optional keyword to search in retrieve content
+            user_feedback: Optional keyword to search in user feedback content
+            admin_feedback: Optional keyword to search in admin feedback content
+        Returns:
+            List of messages that match the filter conditions
+
+        Raises:
+            ValueError: If date range exceeds 10 days or if required parameters are missing
+        """
+
+        # Validate date range
+        if not created_at_start or not created_at_end:
+            raise ValueError("Both created_at_start and created_at_end are required")
+
+        # Calculate time difference in days
+        time_diff = (created_at_end - created_at_start).total_seconds() / (24 * 3600)
+        if time_diff > 10 or time_diff < 0:
+            raise ValueError("Date range cannot exceed 10 days and end date must be after start date")
+
+        base_query = db.session.query(Message).filter(
+            Message.app_id == app_model.id,
+            Message.created_at >= created_at_start,
+            Message.created_at <= created_at_end
+        )
+
+        # Add conversation_id filter
+        if conversation_id:
+            base_query = base_query.filter(Message.conversation_id == conversation_id)
+
+        # Add keyword filter for query and answer
+        if qa_keyword:
+            qa_keyword_conditions = [
+                Message.query.ilike(f"%{qa_keyword}%"),
+                Message.answer.ilike(f"%{qa_keyword}%")
+            ]
+            base_query = base_query.filter(db.or_(*qa_keyword_conditions))
+
+        # Add keyword filter for message_metadata:retriever_resources
+        if retrieve_keyword:
+            base_query = base_query.filter(
+                Message.message_metadata.isnot(None),
+                Message.message_metadata != '',
+            )
+            unicode_bytes = retrieve_keyword.encode('unicode_escape')
+            unicode_str = unicode_bytes.decode('ascii')
+            escaped_unicode = unicode_str.replace('\\', '\\\\')
+            base_query = base_query.filter(
+                db.or_(
+                    Message.message_metadata.like(f"%retriever_resources%{escaped_unicode}%")
+                )
+            )
+
+        if user_feedback:
+            user_feedback_query = db.session.query(MessageFeedback.message_id).filter(
+                MessageFeedback.app_id == app_model.id,
+                MessageFeedback.from_source == "user",
+                MessageFeedback.created_at >= created_at_start,
+                MessageFeedback.rating == user_feedback
+            )
+            if conversation_id:
+                user_feedback_query = user_feedback_query.filter(MessageFeedback.conversation_id == conversation_id)
+            user_feedback_message_ids = user_feedback_query.all()
+            user_feedback_message_ids = [row[0] for row in user_feedback_message_ids]
+            logging.info(f"user_feedback_message_ids: {user_feedback_message_ids}")
+            if user_feedback_message_ids:
+                base_query = base_query.filter(Message.id.in_(user_feedback_message_ids))
+            else:
+                base_query = base_query.filter(False)
+
+        if admin_feedback:
+            admin_feedback_query = db.session.query(MessageFeedback.message_id).filter(
+                MessageFeedback.app_id == app_model.id,
+                MessageFeedback.from_source == "admin",
+                MessageFeedback.created_at >= created_at_start,
+                MessageFeedback.rating == admin_feedback
+            )
+            if conversation_id:
+                admin_feedback_query = admin_feedback_query.filter(MessageFeedback.conversation_id == conversation_id)
+            admin_feedback_message_ids = admin_feedback_query.all()
+            admin_feedback_message_ids = [row[0] for row in admin_feedback_message_ids]
+            logging.info(f"admin_feedback_message_ids: {admin_feedback_message_ids}")
+            if admin_feedback_message_ids:
+                base_query = base_query.filter(Message.id.in_(admin_feedback_message_ids))
+            else:
+                base_query = base_query.filter(False)
+
+        # Sort by creation time in descending order
+        messages = base_query.order_by(Message.created_at.desc()).all()
+
+        return messages
+
     @classmethod
     def pagination_by_first_id(
         cls,

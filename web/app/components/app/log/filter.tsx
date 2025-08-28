@@ -67,6 +67,22 @@ const Filter: FC<IFilterProps> = ({ isChatMode, appId, queryParams, setQueryPara
           { value: 'not_annotated', name: t('appLog.filter.annotation.not_annotated') },
         ]}
       />
+      <Chip
+        className='min-w-[150px]'
+        panelClassName='w-[270px]'
+        showLeftIcon={false}
+        showClearIcon
+        value={queryParams.feedback_stats || 'all'}
+        onSelect={(item) => {
+          setQueryParams({ ...queryParams, feedback_stats: item.value as string })
+        }}
+        onClear={() => setQueryParams({ ...queryParams, feedback_stats: 'all' })}
+        items={[
+          { value: 'all', name: t('appLog.filter.feedback.all') },
+          { value: 'like', name: t('appLog.filter.feedback.like') },
+          { value: 'dislike', name: t('appLog.filter.feedback.dislike') },
+        ]}
+      />
       <Input
         wrapperClassName='w-[200px]'
         showLeftIcon

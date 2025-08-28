@@ -1,13 +1,6 @@
 from datetime import datetime
 
 import pytz  # pip install pytz
-from flask_login import current_user
-from flask_restful import Resource, marshal_with, reqparse
-from flask_restful.inputs import int_range
-from sqlalchemy import func, or_
-from sqlalchemy.orm import joinedload
-from werkzeug.exceptions import Forbidden, NotFound
-
 from controllers.console import api
 from controllers.console.app.wraps import get_app_model
 from controllers.console.wraps import account_initialization_required, setup_required
@@ -19,11 +12,17 @@ from fields.conversation_fields import (
     conversation_pagination_fields,
     conversation_with_summary_pagination_fields,
 )
+from flask_login import current_user
+from flask_restful import Resource, marshal_with, reqparse
+from flask_restful.inputs import int_range
 from libs.datetime_utils import naive_utc_now
 from libs.helper import DatetimeString
 from libs.login import login_required
-from models import Conversation, EndUser, Message, MessageAnnotation
+from models import Conversation, EndUser, Message, MessageAnnotation, MessageFeedback
 from models.model import AppMode
+from sqlalchemy import func, or_
+from sqlalchemy.orm import joinedload
+from werkzeug.exceptions import Forbidden, NotFound
 
 
 class CompletionConversationApi(Resource):
@@ -150,6 +149,9 @@ class ChatConversationApi(Resource):
         parser.add_argument(
             "annotation_status", type=str, choices=["annotated", "not_annotated", "all"], default="all", location="args"
         )
+        parser.add_argument(
+            "feedback_stats", type=str, choices=["like", "dislike", "all"], default="all", location="args"
+        )
         parser.add_argument("message_count_gte", type=int_range(1, 99999), required=False, location="args")
         parser.add_argument("page", type=int_range(1, 99999), required=False, default=1, location="args")
         parser.add_argument("limit", type=int_range(1, 100), required=False, default=20, location="args")
@@ -232,6 +234,17 @@ class ChatConversationApi(Resource):
                 query.outerjoin(MessageAnnotation, MessageAnnotation.conversation_id == Conversation.id)
                 .group_by(Conversation.id)
                 .having(func.count(MessageAnnotation.id) == 0)
+            )
+
+        if args["feedback_stats"] == "like":
+            query = (
+                query.outerjoin(MessageFeedback, MessageFeedback.conversation_id == Conversation.id)
+                .filter(MessageFeedback.rating == "like")
+            )
+        elif args["feedback_stats"] == "dislike":
+            query = (
+                query.outerjoin(MessageFeedback, MessageFeedback.conversation_id == Conversation.id)
+                .filter(MessageFeedback.rating == "dislike")
             )
 
         if args["message_count_gte"] and args["message_count_gte"] >= 1:

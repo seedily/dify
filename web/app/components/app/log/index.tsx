@@ -25,6 +25,7 @@ export type QueryParam = {
   annotation_status?: string
   keyword?: string
   sort_by?: string
+  feedback_stats?: string
 }
 
 const ThreeDotsIcon = ({ className }: SVGProps<SVGElement>) => {
@@ -57,6 +58,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     period: '2',
     annotation_status: 'all',
     sort_by: '-created_at',
+    feedback_stats: 'all',
   })
   const [currPage, setCurrPage] = React.useState<number>(0)
   const [limit, setLimit] = React.useState<number>(APP_PAGE_LIMIT)
